@@ -6,7 +6,7 @@ This document is the handoff point for continuing SameSame development in a new
 chat or work session. Read it together with the root `README.md`,
 `docs/USAGE.md`, and `docs/CONFIG.md`.
 
-The current package version is `1.20.1`. Stages A through E, and Stage F
+The current package version is `1.20.2`. Stages A through E, and Stage F
 except its corpus-dependent items, are implemented — see
 `docs/AUDIT-1.7.0.md` for full findings, fixes, and regression coverage.
 
@@ -419,6 +419,15 @@ counts above — not any number inside the list — as current (A-25).
   (restoring it if the delete still fails); quarantine and restore move
   read-only files too and keep the attribute. 217 tests pass, including a
   real-FFmpeg regression with an odd-sized cover.
+- `1.20.2` changes only the Windows build. A downloaded 1.20.1 was blocked
+  as "Virus detected": the prebuilt PyInstaller bootloader (the `run.exe` stub
+  every frozen app starts from) is byte-identical across countless programs,
+  malware included, so antivirus ML models flag it. `tools/build_windows.ps1`
+  now installs PyInstaller 6.22.3 from source with
+  `PYINSTALLER_COMPILE_BOOTLOADER=1`, compiling a SameSame-specific stub with
+  MSVC Build Tools (`-PrebuiltBootloader` falls back to the wheel's). UPX was
+  already off. Local Defender scans of the installer, zip, and `SameSame.exe`
+  are clean; only code signing removes the reputation warning for good.
 - Both `1.16.0` changes were re-validated end to end on the same real
   library with the shipped defaults, warm cache (A-37):
 
@@ -556,7 +565,7 @@ Ongoing matching work remains evidence-driven:
 
 ## Working Tree Handoff
 
-Phases 0 through 5 are implemented, and the current package version is `1.20.1`. The scanner CLI
+Phases 0 through 5 are implemented, and the current package version is `1.20.2`. The scanner CLI
 delegates to the reusable service, the optional PySide6 interface consumes the
 same scan service, journaled actions, and independent transcode backend. A new
 session should begin with:

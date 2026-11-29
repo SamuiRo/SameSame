@@ -12,6 +12,13 @@ winget install JRSoftware.InnoSetup
 gh auth login
 ```
 
+The build compiles PyInstaller's bootloader from source, so antivirus models
+do not see the generic PyInstaller stub shared with malware. That needs MSVC
+Build Tools with the *Desktop development with C++* workload
+(`winget install Microsoft.VisualStudio.2022.BuildTools`, then add the
+workload in the Visual Studio Installer). Without it, pass
+`-PrebuiltBootloader` to `tools/build_windows.ps1`.
+
 For Forgejo, create an access token with the `write:repository` scope
 (*Settings > Applications* on http://starbase:1200), then set it for the session.
 The Forgejo address defaults to `http://starbase:1200`; override it with
