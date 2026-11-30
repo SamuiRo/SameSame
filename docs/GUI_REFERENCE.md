@@ -156,17 +156,32 @@ still fails when the queue starts.
 
 Every loaded video gets an estimate of how raw it is and whether a re-encode
 with the **selected preset** pays off. Changing the preset re-rates every row.
-The estimate comes from bitrates (`dedupe/transcode/assessment.py`) and is a
-triage aid, not a measurement.
+The estimate (`dedupe/transcode/assessment.py`) multiplies the source's video
+bitrate by the share a re-encode keeps, measured on real encodes with
+`anime_x265_balanced`: ~0.28 for H.264 and older codecs at 720p-1080p, more at
+low resolutions and for 4K, and for HEVC/VP9/AV1 a share that drops the
+heavier the source is (A-38). It is a triage aid, not a measurement; grainy
+sources keep more.
 
 | Element | Meaning |
 | --- | --- |
 | **Bitrate** column | Total bitrate plus a rawness label: **Raw** (3×+ the bitrate an efficient encode in the file's own codec needs at its resolution and frame rate), **Heavy** (1.6×+), **Moderate** (1.15×+) or **Compact**. |
-| **Worth compressing?** column | **Worth it** (green): a large saving from a genuinely bloated file. **Maybe** (amber): space can be won, but only by re-compressing an already sensible encode, so test one episode first. **Skip** (grey): under 15% to gain. Shows the expected saving as a share and in MiB/GiB. |
-| Row tooltip | The reasoning: current versus target video bitrate, estimated output size, and a note when lossless audio (FLAC, TrueHD, DTS, PCM) is present — audio is copied unchanged, so it stays in the output. |
+| **Worth compressing?** column | **Worth it** (green): at least 50% **and** 150 MiB to gain. **Maybe** (amber): space can be won, but the share or the amount is modest. **Skip** (grey): under 20% or under 50 MiB to gain, an HEVC/VP9/AV1 file already at a sensible bitrate, or a video FFmpeg already re-encoded (its ENCODER tag names libx265, SVT-AV1 or a hardware encoder). Shows the expected saving as a share and in MiB/GiB. |
+| Verdict tooltip | The reason for the verdict, current versus expected video bitrate, estimated output size, and a note when lossless audio (FLAC, TrueHD, DTS, PCM) is present — audio is copied unchanged, so it stays in the output. |
 | Overview line above the table | Count, size and expected saving per verdict across the whole folder. |
 | Column headers | Click to sort; **Size**, **Duration**, **Bitrate** and **Worth compressing?** sort numerically, the last by expected saving. |
-| Status line | Adds the expected saving of the checked videos. |
+| Status line | Adds the expected saving of the checked videos, and how many rows are shown while filtering. |
+
+### Finding and handling files
+
+| Element | Purpose |
+| --- | --- |
+| **Filter by name or folder…** | Shows only rows whose path contains the text (case-insensitive). **Select matching** then checks only shown rows. |
+| **Video** and codec cells | Hover for the full file name, full folder path, size, duration, codec, resolution, frame rate, audio tracks and encoder tag. Long names are shortened in the middle, keeping the episode number at the end visible. |
+| **Folder** column | Path relative to the loaded folder; hover for the full path. Drag the header edge to resize it — **Video** takes the remaining width. |
+| Right-click a row | **Copy full path**, **Copy file name**, **Copy folder path**, **Show in folder**, **Play video**, **Check** / **Uncheck** — for every selected row where it applies. |
+| Double-click a row | Opens the file's folder with the file selected. |
+| **Ctrl+C** | Copies the full paths of the selected rows, one per line. |
 
 ### Quick selection filters
 
@@ -176,7 +191,7 @@ triage aid, not a measurement.
 | **Minimum / Maximum size** | Filters by MiB. A maximum of zero means no upper limit. |
 | **Minimum / Maximum duration** | Filters by minutes. A maximum of zero means no upper limit. |
 | **Worth compressing** | **Any verdict**, **Maybe or Worth it**, or **Worth it only**, judged for the selected preset. |
-| **Select matching** | Checks files satisfying every active extension, size, duration, and verdict rule; nonmatching rows are unchecked. |
+| **Select matching** | Checks shown files satisfying every active extension, size, duration, and verdict rule; nonmatching and filtered-out rows are unchecked. |
 | **Clear** | Unchecks every loaded video. |
 
 ### Compression settings

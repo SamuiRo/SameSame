@@ -562,13 +562,13 @@ class GuiSmokeTests(unittest.TestCase):
         from dedupe.gui.compression_tab import CompressionTab, CompressionVideo
         from dedupe.transcode.assessment import AudioTrack
 
-        def episode(name: str, mbps: float, width: int, height: int) -> CompressionVideo:
+        def episode(name: str, mbps: float, width: int, height: int, codec: str = "h264") -> CompressionVideo:
             duration = 24 * 60
             return CompressionVideo(
                 Path(name),
                 round(mbps * 1e6 * duration / 8),
                 duration,
-                "h264",
+                codec,
                 f"{width}×{height}",
                 width=width,
                 height=height,
@@ -578,13 +578,14 @@ class GuiSmokeTests(unittest.TestCase):
 
         tab = CompressionTab()
         try:
-            tab._add_video(episode("compact.mkv", 1.1, 1280, 720))
+            tab._add_video(episode("compact.mkv", 3.0, 1920, 1080, "hevc"))
             tab._add_video(episode("bdrip.mkv", 12.6, 1920, 1080))
-            tab._add_video(episode("webrip.mkv", 2.6, 1280, 720))
+            tab._add_video(episode("webrip.mkv", 5.9, 3840, 2160))
             verdicts = {tab.table.item(row, 1).text(): tab.table.item(row, 8).text() for row in range(3)}
             self.assertTrue(verdicts["bdrip.mkv"].startswith("Worth it · −"))
             self.assertTrue(verdicts["webrip.mkv"].startswith("Maybe"))
             self.assertEqual(verdicts["compact.mkv"], "Skip")
+            self.assertIn("sensible bitrate", tab.table.item(0, 8).toolTip())
             self.assertIn("Mb/s", tab.table.item(0, 7).text())
             self.assertIn("estimate", tab.table.item(0, 8).toolTip())
             self.assertIn("Worth it</b>: 1", tab.verdict_overview.text())
@@ -608,6 +609,66 @@ class GuiSmokeTests(unittest.TestCase):
             tab.preset_combo.setCurrentIndex(tab.preset_combo.findData("film_x265_max"))
             self.assertNotEqual(tab.table.item(0, 8).text(), before)
             self.assertIn("Film", tab.verdict_overview.text())
+        finally:
+            tab.close()
+
+    def test_compression_video_rates_the_real_video_not_the_cover_art(self) -> None:
+        from dedupe.gui.compression_tab import CompressionVideo
+        from dedupe.transcode.models import MediaInfo, StreamInfo
+
+        info = MediaInfo(
+            path=Path("episode.mkv"),
+            size=1000,
+            duration=60.0,
+            format_name="matroska",
+            streams=(
+                StreamInfo(0, "video", "mjpeg", 423, 600, attached_pic=True),
+                StreamInfo(1, "video", "hevc", 1920, 1080, encoder="Lavc62.36.101 libx265"),
+            ),
+        )
+        video = CompressionVideo.from_media_info(info)
+        self.assertEqual((video.codec, video.width, video.height), ("hevc", 1920, 1080))
+        self.assertEqual(video.encoder_tag, "Lavc62.36.101 libx265")
+
+    def test_compression_table_shows_full_paths_and_filters_by_name(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication
+
+        from dedupe.gui.compression_tab import CompressionTab, CompressionVideo
+
+        root = Path("F:/Media/Anime").resolve()
+        deep = root / "Dosanko Gal wa Namara Menkoi" / "Season 1"
+        first = deep / "Dosanko_Gal_wa_Namara_Menkoi_Hokkaido_Gals_Are_Super_Adorable!_S1E10.mp4"
+        second = root / "Kimikisu" / "Kimikisu_S1E11.mp4"
+        tab = CompressionTab()
+        try:
+            tab._root = root
+            for path in (first, second):
+                tab._add_video(CompressionVideo(path, 450 * 2**20, 1440.0, "h264", "1280×720", width=1280, height=720))
+            self.assertEqual(tab.table.textElideMode(), Qt.TextElideMode.ElideMiddle)
+
+            # The folder column is relative to the loaded folder; hovering gives the whole path.
+            self.assertEqual(tab.table.item(0, 2).text(), str(Path("Dosanko Gal wa Namara Menkoi") / "Season 1"))
+            plain = tab.table.item(0, 2).toolTip().replace("&#8203;", "")
+            self.assertIn(str(deep), plain)
+            details = tab.table.item(0, 1).toolTip().replace("&#8203;", "")
+            self.assertIn(first.name, details)
+            self.assertIn(str(deep), details)
+            self.assertIn("1280×720", details)
+
+            tab.search.setText("kimikisu")
+            self.assertTrue(tab.table.isRowHidden(0))
+            self.assertFalse(tab.table.isRowHidden(1))
+            self.assertIn("1 shown", tab.summary_label.text())
+            tab._select_matching()
+            self.assertEqual(tab.table.item(0, 0).checkState(), Qt.CheckState.Unchecked, "hidden rows stay unchecked")
+            self.assertEqual(tab.table.item(1, 0).checkState(), Qt.CheckState.Checked)
+            tab.search.clear()
+            self.assertFalse(tab.table.isRowHidden(0))
+
+            tab.table.selectRow(0)
+            tab._copy_selected_paths()
+            self.assertEqual(QGuiApplication.clipboard().text(), str(first))
         finally:
             tab.close()
 

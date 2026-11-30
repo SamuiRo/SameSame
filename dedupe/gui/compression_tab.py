@@ -3,13 +3,15 @@ from __future__ import annotations
 import hashlib
 import html
 import os
+import subprocess
+import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThread, Qt, Signal, Slot
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QModelIndex, QObject, QPoint, QThread, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -23,6 +25,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
@@ -35,7 +38,18 @@ from PySide6.QtWidgets import (
 
 from ..actions import FileAction
 from ..scanner import VIDEO_EXTENSIONS
-from ..transcode.assessment import AudioTrack, CompressionAssessment, Verdict, assess_compression
+from ..transcode.assessment import (
+    REASON_ALREADY_REENCODED,
+    REASON_BIG_WIN,
+    REASON_EFFICIENT_CODEC,
+    REASON_PARTIAL,
+    REASON_SMALL_FILE,
+    REASON_TOO_LITTLE,
+    AudioTrack,
+    CompressionAssessment,
+    Verdict,
+    assess_compression,
+)
 from ..transcode.models import MediaInfo, OutputLayout
 from ..transcode.presets import PRESETS, TranscodePreset
 from ..transcode.probe import ProbeError, probe_media
@@ -55,10 +69,13 @@ class CompressionVideo:
     height: int | None = None
     frame_rate: float | None = None
     audio: tuple[AudioTrack, ...] = ()
+    encoder_tag: str | None = None
 
     @classmethod
     def from_media_info(cls, info: MediaInfo) -> CompressionVideo:
-        video = next(stream for stream in info.streams if stream.kind == "video")
+        videos = [stream for stream in info.streams if stream.kind == "video"]
+        # Cover art is a one-frame "video" stream; rate the real picture.
+        video = next((stream for stream in videos if not stream.attached_pic), videos[0])
         resolution = f"{video.width}×{video.height}" if video.width and video.height else "—"
         audio = tuple(
             AudioTrack(stream.codec or "unknown", stream.bit_rate) for stream in info.streams if stream.kind == "audio"
@@ -73,6 +90,7 @@ class CompressionVideo:
             height=video.height,
             frame_rate=video.frame_rate,
             audio=audio,
+            encoder_tag=video.encoder,
         )
 
     def assess(self, preset: TranscodePreset) -> CompressionAssessment | None:
@@ -88,6 +106,7 @@ class CompressionVideo:
             audio=self.audio,
             category=preset.category,
             encoder=preset.encoder,
+            encoder_tag=self.encoder_tag,
         )
 
 
@@ -262,6 +281,22 @@ class CompressionFolderWorker(QObject):
         self._cancelled.set()
 
 
+def _breakable(text: str) -> str:
+    """HTML-escape a path and let a tooltip wrap it after each separator."""
+    escaped = html.escape(text)
+    for separator in ("\\", "/", "_"):
+        escaped = escaped.replace(separator, separator + "&#8203;")
+    return escaped
+
+
+def reveal_in_file_manager(path: Path) -> None:
+    """Open the folder holding `path`, with the file selected where the OS allows it."""
+    if sys.platform == "win32" and path.exists():
+        subprocess.Popen(["explorer", "/select,", str(path)])  # noqa: S603, S607 - fixed program, no shell
+        return
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+
+
 class CompressionTab(QWidget):
     queue_requested = Signal(object, object, object, object, object)
     busy_changed = Signal(bool)
@@ -271,6 +306,8 @@ class CompressionTab(QWidget):
         self._thread: QThread | None = None
         self._worker: CompressionFolderWorker | None = None
         self._videos: list[CompressionVideo] = []
+        #: The loaded folder; the Folder column shows paths relative to it.
+        self._root: Path | None = None
         self._build_ui()
 
     @property
@@ -544,6 +581,16 @@ class CompressionTab(QWidget):
         self.verdict_overview.setTextFormat(Qt.TextFormat.RichText)
         layout.addWidget(self.verdict_overview)
 
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Filter by name or folder…")
+        self.search.setClearButtonEnabled(True)
+        self.search.setToolTip(
+            "Show only rows whose file name or folder contains this text. <b>Select matching</b> then "
+            "checks only the rows that are shown."
+        )
+        self.search.textChanged.connect(self._apply_search)
+        layout.addWidget(self.search)
+
         self.table = QTableWidget(0, 9)
         self.table.setHorizontalHeaderLabels(
             ("Use", "Video", "Folder", "Ext", "Size", "Duration", "Codec / resolution", "Bitrate", "Worth compressing?")
@@ -560,10 +607,28 @@ class CompressionTab(QWidget):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.itemChanged.connect(self._update_summary)
+        # Long names keep their start and their end (the episode number).
+        self.table.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.table.setWordWrap(False)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._show_context_menu)
+        self.table.doubleClicked.connect(self._row_double_clicked)
+        copy_shortcut = QShortcut(QKeySequence.StandardKey.Copy, self.table)
+        copy_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        copy_shortcut.activated.connect(self._copy_selected_paths)
+        self.table.horizontalHeaderItem(1).setToolTip(
+            "Hover a row for the full path and details. Right-click to copy paths or open the folder, "
+            "double-click to show the file in its folder, Ctrl+C to copy the selected paths."
+        )
+        self.table.horizontalHeaderItem(2).setToolTip(
+            "Folder relative to the loaded folder; hover a cell for the full path. Drag the edge to resize."
+        )
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        # Video takes the spare width; Folder can be dragged wider or narrower.
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        header.resizeSection(2, 200)
         for column in (3, 4, 5, 6, 7, 8):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self.table, 1)
@@ -616,6 +681,7 @@ class CompressionTab(QWidget):
         self.table.setSortingEnabled(False)
         self.table.setRowCount(0)
         self._videos.clear()
+        self._root = folder.resolve()
         self.warning_label.clear()
         self.summary_label.setText("Discovering videos…")
         thread = QThread(self)
@@ -654,8 +720,14 @@ class CompressionTab(QWidget):
         check.setCheckState(Qt.CheckState.Unchecked)
         check.setData(Qt.ItemDataRole.UserRole, value)
         self.table.setItem(row, 0, check)
-        self.table.setItem(row, 1, QTableWidgetItem(value.path.name))
-        self.table.setItem(row, 2, QTableWidgetItem(str(value.path.parent)))
+        details = self._details_tooltip(value)
+        name_item = QTableWidgetItem(value.path.name)
+        name_item.setToolTip(details)
+        self.table.setItem(row, 1, name_item)
+        folder_item = SortableItem(self._relative_folder(value.path))
+        folder_item.setData(SORT_ROLE, str(value.path.parent).casefold())
+        folder_item.setToolTip(f"<p>{_breakable(str(value.path.parent))}</p>")
+        self.table.setItem(row, 2, folder_item)
         self.table.setItem(row, 3, QTableWidgetItem(value.path.suffix.casefold()))
         size_item = SortableItem(self._format_size(value.size))
         size_item.setData(SORT_ROLE, value.size)
@@ -667,6 +739,8 @@ class CompressionTab(QWidget):
         if value.probe_error:
             metadata_item.setToolTip(value.probe_error)
             metadata_item.setForeground(Qt.GlobalColor.red)
+        else:
+            metadata_item.setToolTip(details)
         self.table.setItem(row, 6, metadata_item)
         self.table.setItem(row, 7, SortableItem())
         self.table.setItem(row, 8, SortableItem())
@@ -678,6 +752,8 @@ class CompressionTab(QWidget):
         finally:
             self.table.blockSignals(False)
         self.table.setSortingEnabled(sorting)
+        if self.search.text().strip():
+            self.table.setRowHidden(self.table.row(check), not self._matches_search(value))
         if not self.is_loading:
             self._update_verdict_overview()
 
@@ -719,18 +795,23 @@ class CompressionTab(QWidget):
         self, video: CompressionVideo, assessment: CompressionAssessment, preset: TranscodePreset
     ) -> str:
         reasons = {
-            Verdict.WORTH: "The video carries far more data than an efficient encode needs, so a re-encode "
-            "frees a lot of space without visible loss.",
-            Verdict.MAYBE: "Space can be won, but the file is already encoded sensibly for its codec. "
-            "Compressing it again risks banding in gradients and dark scenes — test one episode first.",
-            Verdict.SKIP: "Already compact: a re-encode would free little space and only cost quality.",
+            REASON_BIG_WIN: "A re-encode is expected to free a large share of this file and a real amount of space.",
+            REASON_PARTIAL: "Some space can be won, but either the share or the amount is modest. "
+            "Worth it if you need the space; test one episode first.",
+            REASON_TOO_LITTLE: "A re-encode would free only a small share of this file.",
+            REASON_SMALL_FILE: "The share looks good, but the file is small, so the space won is not worth "
+            "the encoding time.",
+            REASON_EFFICIENT_CODEC: f"Already {html.escape(video.codec)} at a sensible bitrate: another lossy "
+            "pass would cost quality for a modest saving.",
+            REASON_ALREADY_REENCODED: "FFmpeg already re-encoded this video "
+            f"({html.escape(video.encoder_tag or '')}); another pass would only lose quality.",
         }
         lines = [
             f"<b>{assessment.verdict.label}</b> · {assessment.rawness_label} "
             f"({assessment.rawness:.1f}× an efficient {html.escape(video.codec)} encode)",
-            reasons[assessment.verdict],
-            f"Video now ≈ {assessment.video_bps / 1e6:.1f} Mb/s; {html.escape(preset.name)} typically needs "
-            f"≈ {assessment.target_video_bps / 1e6:.1f} Mb/s at {html.escape(video.resolution)}.",
+            reasons.get(assessment.reason, ""),
+            f"Video now ≈ {assessment.video_bps / 1e6:.1f} Mb/s; {html.escape(preset.name)} is expected to "
+            f"keep ≈ {assessment.target_video_bps / 1e6:.1f} Mb/s of it at {html.escape(video.resolution)}.",
             f"Estimated result ≈ {self._format_size(assessment.estimated_output_size)}, "
             f"saving ≈ {self._format_size(assessment.estimated_saving)}.",
         ]
@@ -834,6 +915,106 @@ class CompressionTab(QWidget):
             if self.extension_list.item(index).checkState() == Qt.CheckState.Checked
         }
 
+    def _relative_folder(self, path: Path) -> str:
+        if self._root is None:
+            return str(path.parent)
+        try:
+            relative = path.parent.relative_to(self._root)
+        except ValueError:
+            return str(path.parent)
+        return "(loaded folder)" if relative == Path() else str(relative)
+
+    def _details_tooltip(self, video: CompressionVideo) -> str:
+        facts = [self._format_size(video.size), self._format_duration(video.duration), video.codec, video.resolution]
+        if video.frame_rate:
+            facts.append(f"{video.frame_rate:.3g} fps")
+        lines = [
+            f"<b>{_breakable(video.path.name)}</b>",
+            _breakable(str(video.path.parent)),
+            html.escape(" · ".join(facts)),
+        ]
+        if video.audio:
+            tracks = ", ".join(
+                track.codec + (f" {track.bit_rate // 1000} kb/s" if track.bit_rate else "") for track in video.audio
+            )
+            lines.append(f"Audio: {html.escape(tracks)}")
+        if video.encoder_tag:
+            lines.append(f"Encoder: {html.escape(video.encoder_tag)}")
+        if video.probe_error:
+            lines.append(f"<span style='color:#c62828'>{html.escape(video.probe_error)}</span>")
+        return "<table width=460><tr><td>" + "<br>".join(lines) + "</td></tr></table>"
+
+    def _matches_search(self, video: CompressionVideo) -> bool:
+        needle = self.search.text().strip().casefold()
+        return not needle or needle in str(video.path).casefold()
+
+    def _apply_search(self, *_args: object) -> None:
+        for row in range(self.table.rowCount()):
+            video = self._row_video(row)
+            self.table.setRowHidden(row, video is not None and not self._matches_search(video))
+        self._update_summary()
+
+    def _row_video(self, row: int) -> CompressionVideo | None:
+        item = self.table.item(row, 0)
+        video = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        return video if isinstance(video, CompressionVideo) else None
+
+    def _selected_videos(self) -> list[CompressionVideo]:
+        rows = sorted({index.row() for index in self.table.selectionModel().selectedRows()})
+        return [video for row in rows if (video := self._row_video(row)) is not None]
+
+    def _copy_selected_paths(self) -> None:
+        videos = self._selected_videos()
+        if videos:
+            QGuiApplication.clipboard().setText("\n".join(str(video.path) for video in videos))
+
+    def _set_checked(self, videos: list[CompressionVideo], checked: bool) -> None:
+        wanted = {id(video) for video in videos}
+        state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+        self.table.blockSignals(True)
+        try:
+            for row in range(self.table.rowCount()):
+                video = self._row_video(row)
+                if video is not None and id(video) in wanted:
+                    self.table.item(row, 0).setCheckState(state)
+        finally:
+            self.table.blockSignals(False)
+        self._update_summary()
+
+    def _row_double_clicked(self, index: QModelIndex) -> None:
+        video = self._row_video(index.row())
+        # Column 0 is the checkbox, where a double-click should only toggle it.
+        if video is not None and index.column() != 0:
+            reveal_in_file_manager(video.path)
+
+    def _show_context_menu(self, position: QPoint) -> None:
+        row = self.table.rowAt(position.y())
+        if row < 0:
+            return
+        if not self.table.selectionModel().isRowSelected(row):
+            self.table.selectRow(row)
+        videos = self._selected_videos()
+        if not videos:
+            return
+        first = videos[0]
+        count = len(videos)
+        clipboard = QGuiApplication.clipboard()
+        menu = QMenu(self.table)
+        menu.addAction("Copy full paths" if count > 1 else "Copy full path", self._copy_selected_paths)
+        menu.addAction(
+            "Copy file names" if count > 1 else "Copy file name",
+            lambda: clipboard.setText("\n".join(video.path.name for video in videos)),
+        )
+        menu.addAction("Copy folder path", lambda: clipboard.setText(str(first.path.parent)))
+        menu.addSeparator()
+        menu.addAction("Show in folder", lambda: reveal_in_file_manager(first.path))
+        menu.addAction("Play video", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(first.path))))
+        menu.addSeparator()
+        suffix = f" {count} selected" if count > 1 else ""
+        menu.addAction(f"Check{suffix}", lambda: self._set_checked(videos, True))
+        menu.addAction(f"Uncheck{suffix}", lambda: self._set_checked(videos, False))
+        menu.exec(self.table.viewport().mapToGlobal(position))
+
     def _select_matching(self) -> None:
         extensions = self._extensions()
         self.table.blockSignals(True)
@@ -841,15 +1022,20 @@ class CompressionTab(QWidget):
             for row in range(self.table.rowCount()):
                 item = self.table.item(row, 0)
                 video = item.data(Qt.ItemDataRole.UserRole)
-                match = isinstance(video, CompressionVideo) and matches_filters(
-                    video,
-                    extensions=extensions,
-                    minimum_size_mb=self.minimum_size.value(),
-                    maximum_size_mb=self.maximum_size.value(),
-                    minimum_duration_minutes=self.minimum_duration.value(),
-                    maximum_duration_minutes=self.maximum_duration.value(),
-                    assessment=self._row_assessment(row),
-                    minimum_verdict_rank=int(self.verdict_filter.currentData() or 0),
+                visible = not self.table.isRowHidden(row)
+                match = (
+                    visible
+                    and isinstance(video, CompressionVideo)
+                    and matches_filters(
+                        video,
+                        extensions=extensions,
+                        minimum_size_mb=self.minimum_size.value(),
+                        maximum_size_mb=self.maximum_size.value(),
+                        minimum_duration_minutes=self.minimum_duration.value(),
+                        maximum_duration_minutes=self.maximum_duration.value(),
+                        assessment=self._row_assessment(row),
+                        minimum_verdict_rank=int(self.verdict_filter.currentData() or 0),
+                    )
                 )
                 item.setCheckState(Qt.CheckState.Checked if match else Qt.CheckState.Unchecked)
         finally:
@@ -883,8 +1069,10 @@ class CompressionTab(QWidget):
             if assessment is not None and self.table.item(row, 0).checkState() == Qt.CheckState.Checked:
                 expected_saving += assessment.estimated_saving
         saving_text = f" · ≈{self._format_size(expected_saving)} expected to free" if selected else ""
+        hidden = sum(self.table.isRowHidden(row) for row in range(self.table.rowCount()))
+        shown_text = f" · {self.table.rowCount() - hidden} shown" if hidden else ""
         self.summary_label.setText(
-            f"{len(self._videos)} video(s) loaded · {len(selected)} checked · "
+            f"{len(self._videos)} video(s) loaded{shown_text} · {len(selected)} checked · "
             f"{self._format_size(selected_size)} selected{saving_text}"
         )
         self.queue_button.setEnabled(not self.is_loading and bool(selected))

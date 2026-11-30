@@ -57,6 +57,8 @@ class StreamInfo:
     #: Attachment name and MIME type from the stream tags (Matroska attachments).
     filename: str | None = None
     mimetype: str | None = None
+    #: The stream's ENCODER tag, e.g. "Lavc62.36.101 libx265" when FFmpeg wrote it.
+    encoder: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

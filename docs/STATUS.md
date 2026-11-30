@@ -6,7 +6,7 @@ This document is the handoff point for continuing SameSame development in a new
 chat or work session. Read it together with the root `README.md`,
 `docs/USAGE.md`, and `docs/CONFIG.md`.
 
-The current package version is `1.20.2`. Stages A through E, and Stage F
+The current package version is `1.21.0`. Stages A through E, and Stage F
 except its corpus-dependent items, are implemented — see
 `docs/AUDIT-1.7.0.md` for full findings, fixes, and regression coverage.
 
@@ -428,6 +428,24 @@ counts above — not any number inside the list — as current (A-25).
   MSVC Build Tools (`-PrebuiltBootloader` falls back to the wheel's). UPX was
   already off. Local Defender scans of the installer, zip, and `SameSame.exe`
   are clean; only code signing removes the reputation warning for good.
+- `1.21.0` recalibrates the compression tab's **Worth compressing?** verdict
+  against real encodes (A-38). The `1.19.0` model assumed a fixed efficient
+  bitrate per resolution and ignored file size, so 1 GB 4K episodes read
+  *Skip* while 20 MB clips read *Worth it*. Encoding samples with
+  `anime_x265_balanced` showed CRF output follows the source: H.264 at
+  720p-1080p keeps ~0.28 of its video bits, 4K web upscales 0.73, HEVC BD raws
+  0.18, web HEVC 0.6-0.75. The estimate now uses those ratios (by codec,
+  modern-codec rawness and resolution), and the verdict needs an absolute
+  saving too: under 50 MiB is *Skip*, *Worth it* needs ≥ 50 % and ≥ 150 MiB.
+  Efficient HEVC/VP9/AV1 and videos FFmpeg already re-encoded (ENCODER tag)
+  are *Skip*; tooltips name the reason. On the 2,100-video library: Worth it
+  108 → 1,441 files (~457 GiB expected saving), Skip 1,005 → 236. The table
+  is easier to use with long paths: hover shows the full path and file
+  details, the Folder column is relative to the loaded folder and resizable,
+  long names are elided in the middle, a filter box narrows rows by name or
+  folder, and a right-click menu copies paths, shows the file in its folder
+  or plays it (Ctrl+C copies, double-click reveals). Cover art listed before
+  the video is no longer rated instead of it.
 - Both `1.16.0` changes were re-validated end to end on the same real
   library with the shipped defaults, warm cache (A-37):
 
@@ -565,7 +583,7 @@ Ongoing matching work remains evidence-driven:
 
 ## Working Tree Handoff
 
-Phases 0 through 5 are implemented, and the current package version is `1.20.2`. The scanner CLI
+Phases 0 through 5 are implemented, and the current package version is `1.21.0`. The scanner CLI
 delegates to the reusable service, the optional PySide6 interface consumes the
 same scan service, journaled actions, and independent transcode backend. A new
 session should begin with:

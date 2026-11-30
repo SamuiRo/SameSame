@@ -1071,3 +1071,59 @@ needed new code to detect - only running the shipped configuration on a real
 library and looking at what came out. Match *counts* were being checked;
 whether the matches were any good, and whether the results were usable, were
 not.
+
+## A-38 — The compression verdict was never compared with a real encode
+
+Reported from the compression tab: 1 GB 4K episodes were marked *Skip* while
+17-second 20 MB clips were *Worth it* for an 11 MB saving. The `1.19.0` model
+assumed a fixed "efficient" bitrate per resolution (`2.2 Mb/s × (pixels /
+1080p)^0.75` for anime AV1) and called the gap to it the saving. It ignored
+the file's size entirely, and nothing had checked its targets against what the
+default preset actually produces.
+
+### What `anime_x265_balanced` really keeps
+
+36-second samples (three 12 s segments at 20/50/80 %) of 12 library files,
+plus 33 full episodes already finished on this library, encoded with the
+shipped preset (libx265 CRF 22, slow):
+
+| Source | Kept of the video bits | `1.19.0` assumed |
+|---|---|---|
+| H.264 BD and web, 720p-1080p, 2.2-8 Mb/s | 0.20-0.30 | 0.6-1.0 |
+| H.264 360p / 480p | 0.38-0.41 | ~1.0 |
+| H.264 2160p web upscale | 0.73 | 1.0 (no saving) |
+| HEVC BD raw, 1080p, 8-10 Mb/s | 0.18-0.19 | 0.28-0.36 |
+| HEVC web, 1080p, ~2.9 Mb/s | 0.59-0.73 | 0.77-1.0 |
+
+A CRF encode keeps an amount that follows the source, not a per-resolution
+target: H.264 at 720p-1080p shrank to about a quarter whatever its bitrate.
+
+### The fix
+
+`assessment.py` now predicts output video as source video × a measured ratio:
+0.28 for H.264 and older codecs; for HEVC/VP9/AV1, `0.66 × rawness^-1.5`
+floored at 0.18 (heavier modern sources shrink more); a resolution correction
+(1.4 at ≤480p, 1.0 at 720p-1080p, 2.6 at 2160p, log-interpolated); and the
+preset's encoder and content factors relative to libx265 anime. Replayed on
+the 12 samples it lands within 0.08 of every measurement (one conservative
+outlier: 0.75 predicted, 0.59 measured, a file FFmpeg had already re-encoded).
+
+The verdict also weighs absolute space: under 50 MiB saved is *Skip*;
+*Worth it* needs ≥ 50 % **and** ≥ 150 MiB. A modern-codec source below 1.5×
+an efficient encode in its own codec is *Skip* (a second lossy pass for a
+modest saving), and so is any video whose ENCODER tag shows FFmpeg already
+wrote it with libx265/SVT-AV1/a hardware encoder, which catches SameSame's
+own output. The compression tab also rated cover art instead of the video
+when the cover came first; it now picks the real video stream.
+
+### On the real library (2,100 videos, 833 GB)
+
+| | Worth it | Maybe | Skip |
+|---|---|---|---|
+| `1.19.0` | 108 files, ~53 GiB saving | 987, ~156 GiB | 1,005, ~5 GiB |
+| now | 1,441 files, ~457 GiB saving | 423, ~46 GiB | 236, ~4 GiB |
+
+No file of 200 MiB or less is *Worth it* any more; the only ≥ 1 GiB *Skip*
+files are two that FFmpeg had already re-encoded. The H.264 ratio rests on
+about 40 files of mostly clean anime; grainy or noisy sources will keep more,
+so the absolute savings are best read as an upper estimate.

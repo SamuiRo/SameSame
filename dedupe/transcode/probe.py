@@ -73,6 +73,7 @@ def _stream(raw: dict[str, Any]) -> StreamInfo:
         attached_pic=bool(disposition.get("attached_pic")) if isinstance(disposition, dict) else False,
         filename=_tag(tags, "filename"),
         mimetype=_tag(tags, "mimetype"),
+        encoder=_tag(tags, "encoder"),
     )
 
 
