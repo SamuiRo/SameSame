@@ -611,8 +611,10 @@ python -m unittest discover -s tests -v
 **State on 2026-12-14.** `master` = `v1.21.0` (tagged, pushed to GitHub and
 starbase) plus one WIP commit with the `1.22.0` MMD presets. `1.22.0` is not
 tagged or released. The `v1.21.0` release exists on GitHub only: the Forgejo
-release on starbase still needs `.\tools\release.ps1 -ForgejoOnly` with
-`FORGEJO_TOKEN` set (see `docs/RELEASING.md`).
+release on starbase still needs `.\tools\release.ps1 -ForgejoOnly -SkipBuild`
+with `FORGEJO_TOKEN` set (see `docs/RELEASING.md`). The script reads the
+version from the source, now `1.22.0`, so run it from a `v1.21.0` worktree
+with the built `dist\*1.21.0*` files copied into its `dist\`.
 
 **Owner's open task: MMD / 3D anime presets (`1.22.0`).**
 Done: four `mmd_*` presets with BT.709 conversion for RGB exports, `mmd`
