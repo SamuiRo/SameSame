@@ -17,9 +17,11 @@ from enum import Enum
 
 #: Video bitrate (bits/s) an efficient AV1 encode typically needs at 1920×1080
 #: and ~24 fps, per content family. Anime's flat colour needs the least; film
-#: grain and gameplay motion need more.
+#: grain and gameplay motion need more. 3D anime renders sit between: toon
+#: shading is clean, but soft gradients, glow, and particles cost bits.
 REFERENCE_1080P_BPS = {
     "anime": 2.2e6,
+    "mmd": 2.7e6,
     "film": 3.2e6,
     "game": 3.5e6,
     "video": 3.0e6,

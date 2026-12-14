@@ -422,10 +422,10 @@ class GuiSmokeTests(unittest.TestCase):
         combo = QComboBox()
         add_builtin_presets(combo)
         listed = [combo.itemData(index) for index in range(combo.count())]
-        # Separators carry no data: anime | film | game | video.
+        # Separators carry no data: anime | mmd | film | game | video.
         self.assertEqual([item for item in listed if item is not None], list(PRESETS))
-        self.assertEqual(listed.count(None), 3)
-        self.assertEqual(listed[listed.index(None) + 1], "film_x265_max")
+        self.assertEqual(listed.count(None), 4)
+        self.assertEqual(listed[listed.index(None) + 1], "mmd_x265_balanced")
 
     def test_preset_help_explains_the_entry_and_the_current_choice(self) -> None:
         from PySide6.QtCore import Qt

@@ -6,7 +6,7 @@ This document is the handoff point for continuing SameSame development in a new
 chat or work session. Read it together with the root `README.md`,
 `docs/USAGE.md`, and `docs/CONFIG.md`.
 
-The current package version is `1.21.0`. Stages A through E, and Stage F
+The current package version is `1.22.0`. Stages A through E, and Stage F
 except its corpus-dependent items, are implemented — see
 `docs/AUDIT-1.7.0.md` for full findings, fixes, and regression coverage.
 
@@ -446,6 +446,20 @@ counts above — not any number inside the list — as current (A-25).
   folder, and a right-click menu copies paths, shows the file in its folder
   or plays it (Ctrl+C copies, double-click reveals). Cover art listed before
   the video is no longer rated instead of it.
+- `1.22.0` adds four `mmd_*` presets for MMD and other 3D anime renders
+  (Koikatsu, Blender, VRChat): x265 CRF 21, SVT-AV1 CRF 34, and AV1/HEVC
+  NVENC, all 10-bit, frame rate never forced. Each converts RGB sources (MMD's
+  AVI exports) to YUV with an explicit BT.709 matrix and tags it, because
+  FFmpeg's default BT.601 conversion played back red as 255,23,0; YUV sources
+  pass through unchanged. The verdict uses a 2.7 Mb/s reference for the
+  family. Each preset ran end to end on a synthetic 1080p60 UT Video AVI and
+  was measured (size, VMAF) on one real YouTube MMD short (720x1280 30 fps
+  H.264, 2.3 Mb/s). There every preset tripled the file, and the source size
+  is only matched at x265 CRF 33 (VMAF ~90): web downloads are not worth
+  re-encoding. **Open:** the verdict predicted -66% for that file and would
+  call a 10-minute 1080p web MMD video *Worth it*; the flat H.264 ratio
+  (`LEGACY_CODEC_RATIO`) does not hold for heavily compressed sources and
+  needs more real samples to recalibrate. Spec: `docs/MMD_ENCODING_PRESETS.md`.
 - Both `1.16.0` changes were re-validated end to end on the same real
   library with the shipped defaults, warm cache (A-37):
 
@@ -583,7 +597,7 @@ Ongoing matching work remains evidence-driven:
 
 ## Working Tree Handoff
 
-Phases 0 through 5 are implemented, and the current package version is `1.21.0`. The scanner CLI
+Phases 0 through 5 are implemented, and the current package version is `1.22.0`. The scanner CLI
 delegates to the reusable service, the optional PySide6 interface consumes the
 same scan service, journaled actions, and independent transcode backend. A new
 session should begin with:

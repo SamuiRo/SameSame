@@ -57,6 +57,10 @@ class PresetAndPlanTests(unittest.TestCase):
                 "anime_x265_balanced",
                 "anime_av1_nvenc",
                 "anime_hevc_nvenc",
+                "mmd_x265_balanced",
+                "mmd_svtav1",
+                "mmd_av1_nvenc",
+                "mmd_hevc_nvenc",
                 "film_x265_max",
                 "film_x265_balanced",
                 "film_x265_grain",
@@ -75,7 +79,8 @@ class PresetAndPlanTests(unittest.TestCase):
             self.assertEqual(preset.preset_id, preset_id)
             self.assertEqual(preset.category, preset_id.split("_", 1)[0])
             self.assertEqual(preset.hardware, preset.encoder.endswith("_nvenc"))
-            self.assertEqual(preset.video_args[:2], ("-c:v", preset.encoder))
+            start = preset.video_args.index("-c:v")
+            self.assertEqual(preset.video_args[start : start + 2], ("-c:v", preset.encoder))
             self.assertTrue(preset.usage, f"{preset_id} has no help text")
         self.assertIn(
             ("-crf", "20"),
@@ -100,6 +105,18 @@ class PresetAndPlanTests(unittest.TestCase):
             self.assertNotIn("-r", args)
             self.assertNotIn("film-grain", " ".join(args))
             self.assertIn(args[-1], {"yuv420p10le", "p010le"})
+        # MMD renders: same clean-render rules as games, plus an explicit
+        # BT.709 conversion so RGB AVI exports keep their colours (pure red
+        # otherwise plays back as 255,23,0), with all three colour tags set.
+        for preset_id in ("mmd_x265_balanced", "mmd_svtav1", "mmd_av1_nvenc", "mmd_hevc_nvenc"):
+            args = PRESETS[preset_id].video_args
+            self.assertNotIn("-r", args)
+            self.assertNotIn("film-grain", " ".join(args))
+            self.assertIn(args[-1], {"yuv420p10le", "p010le"})
+            video_filter = args[args.index("-vf") + 1]
+            self.assertIn("out_color_matrix=bt709", video_filter)
+            for tag in ("color_primaries=bt709", "color_trc=bt709", "colorspace=bt709"):
+                self.assertIn(tag, video_filter)
 
     def test_each_preset_is_included_verbatim_in_its_command(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -113,7 +130,8 @@ class PresetAndPlanTests(unittest.TestCase):
                     preset,
                     ffmpeg=sys.executable,
                 )
-                start = plan.command.index("-c:v")
+                first = preset.video_args[0]
+                start = plan.command.index(first, plan.command.index("-map_chapters"))
                 self.assertEqual(plan.command[start : start + len(preset.video_args)], preset.video_args)
 
     def test_plan_preserves_streams_metadata_and_uses_unique_temporary_mkv(self) -> None:

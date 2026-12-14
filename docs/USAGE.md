@@ -371,6 +371,7 @@ samesame-transcode "D:\Anime\01.mkv" "D:\Anime\02.mkv" `
 samesame-transcode "D:\Films\Movie.mkv" --preset film_x265_balanced
 samesame-transcode "D:\Phone\clip.mp4" --preset video_hevc_nvenc_fast
 samesame-transcode "D:\Captures\session.mp4" --preset game_av1_nvenc
+samesame-transcode "D:\MMD\render.avi" --preset mmd_x265_balanced
 ```
 
 The transcoder probes each input, writes a unique temporary MKV, encodes only

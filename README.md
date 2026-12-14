@@ -384,7 +384,8 @@ selected review file.
 
 The implementation order, safety requirements, and complexity estimates are in
 the [Development roadmap](docs/ROADMAP.md). The exact initial encoding presets
-are specified in [Anime encoding presets](docs/ANIME_ENCODING_PRESETS.md) and
+are specified in [Anime encoding presets](docs/ANIME_ENCODING_PRESETS.md),
+[MMD and 3D anime encoding presets](docs/MMD_ENCODING_PRESETS.md), and
 [Film, gameplay, and video encoding presets](docs/FILM_ENCODING_PRESETS.md).
 
 ## Documentation
@@ -395,6 +396,7 @@ are specified in [Anime encoding presets](docs/ANIME_ENCODING_PRESETS.md) and
 - [Threshold benchmarking](docs/THRESHOLDS.md)
 - [Development roadmap](docs/ROADMAP.md)
 - [Anime encoding preset specification](docs/ANIME_ENCODING_PRESETS.md)
+- [MMD and 3D anime encoding preset specification](docs/MMD_ENCODING_PRESETS.md)
 - [Film, gameplay, and video encoding preset specification](docs/FILM_ENCODING_PRESETS.md)
 - [Example config](docs/samesame.example.json)
 - [Building and releasing](docs/RELEASING.md)

@@ -11,8 +11,8 @@ class TranscodePreset:
     video_args: tuple[str, ...]
     hardware: bool = False
     description: str = ""
-    #: Content family the preset is tuned for: "anime", "film", "game" or
-    #: "video". Request-scoped custom presets are "custom".
+    #: Content family the preset is tuned for: "anime", "mmd", "film", "game"
+    #: or "video". Request-scoped custom presets are "custom".
     category: str = "custom"
     #: Plain-language "what is this for", shown as the preset's help tooltip.
     usage: str = ""
@@ -28,6 +28,24 @@ _FILM_X265_PARAMS = "aq-mode=3:aq-strength=0.9:psy-rd=2.0:psy-rdoq=1.5:no-sao=1:
 #: HUD text and fast camera motion: no grain to keep, so psy-rd is milder than
 #: film, while SAO off and lighter deblocking keep text and edges crisp.
 _GAME_X265_PARAMS = "aq-mode=3:psy-rd=1.5:no-sao=1:deblock=-1,-1"
+
+#: x265 tuning for MMD and other 3D anime renders (Koikatsu, Blender, VRChat).
+#: Toon outlines want anime's protection (SAO off, lighter deblocking), but the
+#: soft 3D shading, bloom, and dark stages band easily, and sparkles, hair, and
+#: fast dance motion need the detail psy-rdoq keeps. More B-frames help the
+#: long smooth camera moves of a typical render.
+_MMD_X265_PARAMS = "aq-mode=3:psy-rd=1.5:psy-rdoq=1.0:no-sao=1:deblock=-1,-1:bframes=8"
+
+#: MMD saves to RGB AVI (uncompressed or UT Video). FFmpeg's default RGB to YUV
+#: conversion uses the BT.601 matrix and leaves the result untagged, which every
+#: player shows as BT.709 for HD, so reds and skin tones shift (pure red comes
+#: back as 255,23,0). Convert with BT.709 explicitly and tag it. A YUV source
+#: is not re-matrixed: tagged BT.709 and untagged input pass through unchanged.
+_MMD_COLOUR_ARGS = (
+    "-vf",
+    "scale=out_color_matrix=bt709:out_range=tv,"
+    "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+)
 
 
 PRESETS: dict[str, TranscodePreset] = {
@@ -114,6 +132,111 @@ PRESETS: dict[str, TranscodePreset] = {
         description="NVIDIA · CQ 22 · p7",
         category="anime",
         usage="Big anime batches on any NVIDIA GPU. The fastest anime preset, largest files, 8-bit.",
+    ),
+    "mmd_x265_balanced": TranscodePreset(
+        preset_id="mmd_x265_balanced",
+        name="MMD / 3D anime x265 balanced",
+        encoder="libx265",
+        video_args=(
+            *_MMD_COLOUR_ARGS,
+            "-c:v",
+            "libx265",
+            "-crf",
+            "21",
+            "-preset",
+            "slow",
+            "-x265-params",
+            _MMD_X265_PARAMS,
+            "-pix_fmt",
+            "yuv420p10le",
+        ),
+        description="CPU · CRF 21 · slow · BT.709 · 10-bit",
+        category="mmd",
+        usage="MMD dance videos and other 3D anime renders (Koikatsu, Blender, VRChat), including raw AVI exports. "
+        "Keeps outlines, glow, and 60 fps smooth without banding. Slow.",
+    ),
+    "mmd_svtav1": TranscodePreset(
+        preset_id="mmd_svtav1",
+        name="MMD / 3D anime SVT-AV1 compact",
+        encoder="libsvtav1",
+        video_args=(
+            *_MMD_COLOUR_ARGS,
+            "-c:v",
+            "libsvtav1",
+            "-crf",
+            "34",
+            "-preset",
+            "4",
+            "-svtav1-params",
+            "tune=0:enable-qm=1",
+            "-pix_fmt",
+            "yuv420p10le",
+        ),
+        description="CPU · AV1 CRF 34 · preset 4 · BT.709 · 10-bit",
+        category="mmd",
+        usage="MMD and 3D anime renders when size matters most: about a fifth smaller than x265, at a small quality cost. Needs an AV1-capable player.",
+    ),
+    "mmd_av1_nvenc": TranscodePreset(
+        preset_id="mmd_av1_nvenc",
+        name="MMD / 3D anime NVIDIA AV1",
+        encoder="av1_nvenc",
+        video_args=(
+            *_MMD_COLOUR_ARGS,
+            "-c:v",
+            "av1_nvenc",
+            "-cq",
+            "24",
+            "-preset",
+            "p7",
+            "-tune",
+            "hq",
+            "-multipass",
+            "fullres",
+            "-rc-lookahead",
+            "32",
+            "-spatial-aq",
+            "1",
+            "-temporal-aq",
+            "1",
+            "-pix_fmt",
+            "p010le",
+        ),
+        hardware=True,
+        description="NVIDIA RTX 40+ · CQ 24 · p7 · AQ · BT.709 · 10-bit",
+        category="mmd",
+        usage="MMD and 3D anime renders on an RTX 40/50 GPU: fast, and raw AVI exports shrink dozens of times.",
+    ),
+    "mmd_hevc_nvenc": TranscodePreset(
+        preset_id="mmd_hevc_nvenc",
+        name="MMD / 3D anime NVIDIA HEVC",
+        encoder="hevc_nvenc",
+        video_args=(
+            *_MMD_COLOUR_ARGS,
+            "-c:v",
+            "hevc_nvenc",
+            "-cq",
+            "22",
+            "-preset",
+            "p7",
+            "-tune",
+            "hq",
+            "-multipass",
+            "fullres",
+            "-rc-lookahead",
+            "32",
+            "-spatial-aq",
+            "1",
+            "-temporal-aq",
+            "1",
+            "-profile:v",
+            "main10",
+            "-pix_fmt",
+            "p010le",
+        ),
+        hardware=True,
+        description="NVIDIA · CQ 22 · p7 · AQ · BT.709 · 10-bit",
+        category="mmd",
+        usage="MMD and 3D anime renders on any NVIDIA GPU: fast, plays everywhere HEVC does.",
     ),
     "film_x265_max": TranscodePreset(
         preset_id="film_x265_max",
