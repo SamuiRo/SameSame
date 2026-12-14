@@ -608,6 +608,24 @@ git diff --check
 python -m unittest discover -s tests -v
 ```
 
+**State on 2026-12-14.** `master` = `v1.21.0` (tagged, pushed to GitHub and
+starbase) plus one WIP commit with the `1.22.0` MMD presets. `1.22.0` is not
+tagged or released. The `v1.21.0` release exists on GitHub only: the Forgejo
+release on starbase still needs `.\tools\release.ps1 -ForgejoOnly` with
+`FORGEJO_TOKEN` set (see `docs/RELEASING.md`).
+
+**Owner's open task: MMD / 3D anime presets (`1.22.0`).**
+Done: four `mmd_*` presets with BT.709 conversion for RGB exports, `mmd`
+verdict reference (2.7 Mb/s), GUI group, tests, spec with measurements on one
+real YouTube MMD short (`docs/MMD_ENCODING_PRESETS.md`); tests and ruff pass.
+Left:
+1. Measure the presets on a raw MMD AVI export (UT Video or uncompressed),
+   the main target, not yet measured on real footage.
+2. Recalibrate the verdict for heavily compressed web sources: the flat
+   `LEGACY_CODEC_RATIO` predicted -66% where every preset tripled the file;
+   needs 2–3 longer 1080p web MMD samples.
+3. Then drop the WIP marker: final `v1.22.0` commit and `tools/release.ps1`.
+
 Check the working tree before continuing and preserve any user changes that are
 present. Start deferred features only after the service, GUI/action, and full
 FFmpeg/transcode integration suites remain green.
