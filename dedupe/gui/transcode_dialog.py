@@ -36,7 +36,7 @@ from ..transcode.models import (
     TranscodeRequest,
     TranscodeResult,
 )
-from ..transcode.presets import PRESETS, TranscodePreset
+from ..transcode.presets import PRESET_COMPARISONS, PRESETS, TranscodePreset
 from ..transcode.promotion import PromotionResult
 from ..transcode.replacement import ReplacementResult
 from ..transcode.source_cleanup import cleanup_frees_source_space
@@ -50,12 +50,29 @@ _CLEANUP_PAST_TENSE = {
 }
 
 
+def _comparison_html(preset: TranscodePreset) -> str:
+    """The family's measured size/time/quality table, this preset in bold."""
+    comparison = PRESET_COMPARISONS.get(preset.category)
+    if comparison is None:
+        return ""
+    rows = "<tr><td></td><td>Size</td><td>Time</td><td>Quality</td></tr>"
+    for preset_id, *cells in comparison.rows:
+        tag = "b" if preset_id == preset.preset_id else "span"
+        rows += "<tr>" + "".join(f"<td><{tag}>{html.escape(cell)}</{tag}></td>" for cell in cells) + "</tr>"
+    return (
+        f"<p>Measured on: {html.escape(comparison.source)}</p>"
+        f"<table cellpadding=3>{rows}</table>"
+        f"<p>{html.escape(comparison.note)}</p>"
+    )
+
+
 def preset_tooltip(preset: TranscodePreset) -> str:
     """Rich-text help for a preset: what it is for first, then its settings."""
     usage = f"<p>{html.escape(preset.usage)}</p>" if preset.usage else ""
     # A fixed-width table is how Qt rich text wraps a tooltip at a sane width.
     return (
         f"<table width=360><tr><td><b>{html.escape(preset.name)}</b>{usage}"
+        f"{_comparison_html(preset)}"
         f"<p style='color:#555'>{html.escape(preset.description)}</p></td></tr></table>"
     )
 

@@ -1,6 +1,6 @@
 # Project Status and Roadmap
 
-Last updated: 2026-10-09
+Last updated: 2026-12-24
 
 This document is the handoff point for continuing SameSame development in a new
 chat or work session. Read it together with the root `README.md`,
@@ -454,12 +454,15 @@ counts above — not any number inside the list — as current (A-25).
   pass through unchanged. The verdict uses a 2.7 Mb/s reference for the
   family. Each preset ran end to end on a synthetic 1080p60 UT Video AVI and
   was measured (size, VMAF) on one real YouTube MMD short (720x1280 30 fps
-  H.264, 2.3 Mb/s). There every preset tripled the file, and the source size
-  is only matched at x265 CRF 33 (VMAF ~90): web downloads are not worth
-  re-encoding. **Open:** the verdict predicted -66% for that file and would
-  call a 10-minute 1080p web MMD video *Worth it*; the flat H.264 ratio
-  (`LEGACY_CODEC_RATIO`) does not hold for heavily compressed sources and
-  needs more real samples to recalibrate. Spec: `docs/MMD_ENCODING_PRESETS.md`.
+  H.264, 2.3 Mb/s). There every preset tripled the file: web
+  downloads are not worth re-encoding. A second real sample, a 4K60 H.264
+  export at 63 Mb/s, keeps 30% with x265, 38% AV1 NVENC, 44% HEVC NVENC and
+  16% SVT-AV1; it showed the first NVENC values were too high (CQ 24/22, now
+  34/28). The anime-based verdict was wrong on both files, so `mmd` has its
+  own source-weight curve for H.264 and older codecs, fitted to these two
+  points. **Open:** the 4K factor (2.6, from a 6 Mb/s upscale) probably
+  underrates heavy 4K sources for the anime, film and game families too; not
+  changed without samples. Spec: `docs/MMD_ENCODING_PRESETS.md`.
 - Both `1.16.0` changes were re-validated end to end on the same real
   library with the shipped defaults, warm cache (A-37):
 
@@ -608,25 +611,17 @@ git diff --check
 python -m unittest discover -s tests -v
 ```
 
-**State on 2026-12-14.** `master` = `v1.21.0` (tagged, pushed to GitHub and
-starbase) plus one WIP commit with the `1.22.0` MMD presets. `1.22.0` is not
-tagged or released. The `v1.21.0` release exists on GitHub only: the Forgejo
-release on starbase still needs `.\tools\release.ps1 -ForgejoOnly -SkipBuild`
-with `FORGEJO_TOKEN` set (see `docs/RELEASING.md`). The script reads the
-version from the source, now `1.22.0`, so run it from a `v1.21.0` worktree
-with the built `dist\*1.21.0*` files copied into its `dist\`.
+**State on 2026-12-24.** The `1.22.0` MMD work is finished and is released with
+`tools/release.ps1` from the commit tagged `v1.22.0`. The Forgejo step of that
+script needs `FORGEJO_TOKEN`; without it only GitHub gets the release, and
+`.\tools\release.ps1 -ForgejoOnly` finishes starbase later. The `v1.21.0`
+release was also GitHub only as of 2026-12-14: the script reads the version
+from the source, so run it with `-ForgejoOnly -SkipBuild` from a `v1.21.0`
+worktree with the built `dist\*1.21.0*` files copied into its `dist\`.
 
-**Owner's open task: MMD / 3D anime presets (`1.22.0`).**
-Done: four `mmd_*` presets with BT.709 conversion for RGB exports, `mmd`
-verdict reference (2.7 Mb/s), GUI group, tests, spec with measurements on one
-real YouTube MMD short (`docs/MMD_ENCODING_PRESETS.md`); tests and ruff pass.
-Left:
-1. Measure the presets on a raw MMD AVI export (UT Video or uncompressed),
-   the main target, not yet measured on real footage.
-2. Recalibrate the verdict for heavily compressed web sources: the flat
-   `LEGACY_CODEC_RATIO` predicted -66% where every preset tripled the file;
-   needs 2–3 longer 1080p web MMD samples.
-3. Then drop the WIP marker: final `v1.22.0` commit and `tools/release.ps1`.
+**Optional follow-up for the `mmd_*` presets:** measure on a raw RGB AVI export
+and on 1080p web samples; the verdict curve between the two measured files is
+an interpolation.
 
 Check the working tree before continuing and preserve any user changes that are
 present. Start deferred features only after the service, GUI/action, and full

@@ -75,6 +75,16 @@ _RESOLUTION_RATIO_POINTS = (
     (3840 * 2160, 2.6),
 )
 
+#: 3D renders do not follow the flat anime ratio: detail and motion cost bits
+#: whatever the source spent, so the ratio depends on how heavy the source is.
+#: Measured (docs/MMD_ENCODING_PRESETS.md) on two H.264 videos with the `mmd_*`
+#: presets: a 4K60 editor export at 63 Mb/s (rawness 2.62) kept the shares
+#: below, while a 720p web short at 2.3 Mb/s (rawness 0.70) grew ~3.5 times
+#: with x265. The exponent joins those two points; between them it is a guess.
+_RENDER_RATIO = {"libx265": 0.30, "libsvtav1": 0.16, "av1_nvenc": 0.38, "hevc_nvenc": 0.44}
+_RENDER_HEAVY_RAWNESS = 2.62
+_RENDER_EXPONENT = -1.88
+
 #: Below this saving a re-encode is not worth the time, whatever the share.
 MIN_SAVING_BYTES = 50 * 2**20
 #: "Worth it" needs a real amount of space back, not only a high percentage.
@@ -101,6 +111,12 @@ def _modern_ratio(codec: str, rawness: float) -> float:
     """Heavier modern-codec sources shrink more; efficient ones barely move."""
     base = _MODERN_CODECS[codec]
     return max(_MODERN_RATIO_FLOOR[codec], base * max(rawness, 0.1) ** -1.5)
+
+
+def _render_ratio(encoder: str, rawness: float) -> float:
+    """Heavy exports of 3D renders shrink a lot; compressed web copies grow."""
+    base = _RENDER_RATIO.get(encoder, _RENDER_RATIO["libx265"])
+    return base * min(max(rawness, 0.1) / _RENDER_HEAVY_RAWNESS, 1.0) ** _RENDER_EXPONENT
 
 
 _LOSSLESS_AUDIO = {"flac", "truehd", "mlp", "alac", "dts", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_bluray"}
@@ -226,11 +242,14 @@ def assess_compression(
     rawness = video_bps / (efficient_av1_bps * source_factor)
 
     modern = codec_key in _MODERN_CODECS
-    ratio = _modern_ratio(codec_key, rawness) if modern else LEGACY_CODEC_RATIO
-    ratio *= _interpolate(_RESOLUTION_RATIO_POINTS, pixels)
-    # The ratios were measured with libx265 on anime; scale for other presets.
-    ratio *= ENCODER_FACTOR.get(encoder, 1.25) / ENCODER_FACTOR["libx265"]
-    ratio *= reference / REFERENCE_1080P_BPS["anime"]
+    if category == "mmd" and not modern:
+        ratio = _render_ratio(encoder, rawness)
+    else:
+        ratio = _modern_ratio(codec_key, rawness) if modern else LEGACY_CODEC_RATIO
+        ratio *= _interpolate(_RESOLUTION_RATIO_POINTS, pixels)
+        # The ratios were measured with libx265 on anime; scale for other presets.
+        ratio *= ENCODER_FACTOR.get(encoder, 1.25) / ENCODER_FACTOR["libx265"]
+        ratio *= reference / REFERENCE_1080P_BPS["anime"]
     ratio = min(ratio, 1.0)
     target_video_bps = video_bps * ratio
 

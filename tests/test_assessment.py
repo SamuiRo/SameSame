@@ -106,6 +106,19 @@ class CompressionAssessmentTests(unittest.TestCase):
         self.assertGreater(anime.estimated_saving, film.estimated_saving)
         self.assertGreater(anime.estimated_saving, nvenc.estimated_saving)
 
+    def test_heavy_4k_render_export_is_worth_it_with_mmd_presets(self) -> None:
+        # Measured: a 63 Mb/s 4K60 H.264 export kept these shares.
+        for encoder, share in (("libx265", 0.30), ("libsvtav1", 0.16), ("av1_nvenc", 0.38), ("hevc_nvenc", 0.44)):
+            result = _file(63.7, 191, "h264", 3840, 2160, frame_rate=60.0, category="mmd", encoder=encoder)
+            self.assertEqual(result.verdict, Verdict.WORTH)
+            self.assertAlmostEqual(result.target_video_bps / result.video_bps, share, places=2)
+
+    def test_compressed_web_render_is_skipped_however_long(self) -> None:
+        # Measured: every mmd preset made a 2.3 Mb/s 720p web video larger.
+        for encoder in ("libx265", "libsvtav1", "av1_nvenc", "hevc_nvenc"):
+            result = _file(2.4, 600, "h264", 720, 1280, frame_rate=30.0, category="mmd", encoder=encoder)
+            self.assertEqual(result.verdict, Verdict.SKIP)
+
     def test_high_frame_rate_lowers_rawness(self) -> None:
         slow = _episode(6.0, "h264", 1920, 1080, frame_rate=24.0)
         fast = _episode(6.0, "h264", 1920, 1080, frame_rate=60.0)

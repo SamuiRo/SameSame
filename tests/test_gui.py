@@ -443,6 +443,17 @@ class GuiSmokeTests(unittest.TestCase):
         combo.setCurrentIndex(combo.findData("game_av1_nvenc"))
         self.assertIn("gameplay recordings", help_label.toolTip())
         self.assertIn("CQ 28", help_label.toolTip())
+        self.assertNotIn("Measured on", help_label.toolTip())
+
+    def test_mmd_preset_help_compares_the_whole_family(self) -> None:
+        from dedupe.gui.transcode_dialog import preset_tooltip
+        from dedupe.transcode.presets import PRESET_COMPARISONS, PRESETS
+
+        family = [preset_id for preset_id, preset in PRESETS.items() if preset.category == "mmd"]
+        self.assertEqual([row[0] for row in PRESET_COMPARISONS["mmd"].rows], family)
+        tooltip = preset_tooltip(PRESETS["mmd_av1_nvenc"])
+        self.assertIn("<b>597 MB</b>", tooltip)
+        self.assertIn("<span>249 MB</span>", tooltip)
 
     def test_compression_filters_and_custom_preset(self) -> None:
         from dedupe.gui.compression_tab import (

@@ -18,6 +18,16 @@ class TranscodePreset:
     usage: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class PresetComparison:
+    """Measured size, time, and quality of a family's presets on one real file."""
+
+    source: str
+    #: preset_id, short label, output size, encode time, VMAF
+    rows: tuple[tuple[str, str, str, str, str], ...]
+    note: str
+
+
 #: x265 tuning for live action. Unlike anime's flat colours and line art, film
 #: is mostly texture and grain: stronger psychovisual RD keeps that texture
 #: instead of smoothing it into blur, SAO stays off for the same reason, and a
@@ -153,7 +163,8 @@ PRESETS: dict[str, TranscodePreset] = {
         description="CPU · CRF 21 · slow · BT.709 · 10-bit",
         category="mmd",
         usage="MMD dance videos and other 3D anime renders (Koikatsu, Blender, VRChat), including raw AVI exports. "
-        "Keeps outlines, glow, and 60 fps smooth without banding. Slow.",
+        "Best quality with the cleanest gradients, but on 4K about ten times slower than NVIDIA AV1 for a file "
+        "roughly a quarter smaller. For favourites you archive, or devices that play HEVC but not AV1.",
     ),
     "mmd_svtav1": TranscodePreset(
         preset_id="mmd_svtav1",
@@ -174,7 +185,8 @@ PRESETS: dict[str, TranscodePreset] = {
         ),
         description="CPU · AV1 CRF 34 · preset 4 · BT.709 · 10-bit",
         category="mmd",
-        usage="MMD and 3D anime renders when size matters most: about a fifth smaller than x265, at a small quality cost. Needs an AV1-capable player.",
+        usage="MMD and 3D anime renders when size matters most: up to half the size of x265 and faster than it, "
+        "but fine render noise and texture are smoothed. Needs an AV1-capable player.",
     ),
     "mmd_av1_nvenc": TranscodePreset(
         preset_id="mmd_av1_nvenc",
@@ -185,7 +197,7 @@ PRESETS: dict[str, TranscodePreset] = {
             "-c:v",
             "av1_nvenc",
             "-cq",
-            "24",
+            "34",
             "-preset",
             "p7",
             "-tune",
@@ -202,9 +214,10 @@ PRESETS: dict[str, TranscodePreset] = {
             "p010le",
         ),
         hardware=True,
-        description="NVIDIA RTX 40+ · CQ 24 · p7 · AQ · BT.709 · 10-bit",
+        description="NVIDIA RTX 40+ · CQ 34 · p7 · AQ · BT.709 · 10-bit",
         category="mmd",
-        usage="MMD and 3D anime renders on an RTX 40/50 GPU: fast, and raw AVI exports shrink dozens of times.",
+        usage="The everyday choice for MMD and 3D anime renders on an RTX 40/50 GPU: looks practically the same as "
+        "x265 in a fraction of the time, files somewhat larger. Needs an AV1-capable player.",
     ),
     "mmd_hevc_nvenc": TranscodePreset(
         preset_id="mmd_hevc_nvenc",
@@ -215,7 +228,7 @@ PRESETS: dict[str, TranscodePreset] = {
             "-c:v",
             "hevc_nvenc",
             "-cq",
-            "22",
+            "28",
             "-preset",
             "p7",
             "-tune",
@@ -234,9 +247,10 @@ PRESETS: dict[str, TranscodePreset] = {
             "p010le",
         ),
         hardware=True,
-        description="NVIDIA · CQ 22 · p7 · AQ · BT.709 · 10-bit",
+        description="NVIDIA · CQ 28 · p7 · AQ · BT.709 · 10-bit",
         category="mmd",
-        usage="MMD and 3D anime renders on any NVIDIA GPU: fast, plays everywhere HEVC does.",
+        usage="MMD and 3D anime renders on an NVIDIA GPU without AV1 encoding, or for devices that cannot play AV1. "
+        "Fast, plays everywhere HEVC does, the largest files of the four.",
     ),
     "film_x265_max": TranscodePreset(
         preset_id="film_x265_max",
@@ -536,3 +550,20 @@ def get_preset(preset_id: str) -> TranscodePreset:
     except KeyError as exc:
         choices = ", ".join(PRESETS)
         raise ValueError(f"Unknown preset '{preset_id}'. Available presets: {choices}") from exc
+
+
+#: Shown in the preset help so the choice between presets of one family can be
+#: made on numbers. Source: docs/MMD_ENCODING_PRESETS.md, "Measurements".
+PRESET_COMPARISONS: dict[str, PresetComparison] = {
+    "mmd": PresetComparison(
+        source="4K 60 fps export, 3 min, 1.52 GB, RTX 5070 Ti",
+        rows=(
+            ("mmd_x265_balanced", "x265", "~460 MB", "~35-40 min", "99.2"),
+            ("mmd_svtav1", "SVT-AV1", "249 MB", "9 min", "97.5"),
+            ("mmd_av1_nvenc", "NVIDIA AV1", "597 MB", "3 min", "99.1"),
+            ("mmd_hevc_nvenc", "NVIDIA HEVC", "686 MB", "5 min", "99.0"),
+        ),
+        note="Quality is VMAF, out of 100; a few tenths are not visible. ~ is estimated from short segments. "
+        "Other files and computers give other numbers. Compressed web downloads usually do not shrink.",
+    ),
+}

@@ -161,7 +161,8 @@ bitrate by the share a re-encode keeps, measured on real encodes with
 `anime_x265_balanced`: ~0.28 for H.264 and older codecs at 720p-1080p, more at
 low resolutions and for 4K, and for HEVC/VP9/AV1 a share that drops the
 heavier the source is (A-38). It is a triage aid, not a measurement; grainy
-sources keep more.
+sources keep more. MMD presets use their own curve for H.264 and older sources:
+heavy exports shrink a lot, compressed web copies are *Skip*.
 
 | Element | Meaning |
 | --- | --- |
@@ -201,7 +202,9 @@ The preset dropdown contains the built-in presets grouped by content, anime
 (`MMD_ENCODING_PRESETS.md`), then film and general video
 (`FILM_ENCODING_PRESETS.md`), followed by **Custom settings…**. Hover
 any entry in the open list, or the round **?** beside the dropdown, for a white
-tooltip saying what the preset is for and its exact settings.
+tooltip saying what the preset is for and its exact settings. MMD presets also
+show measured size, time, and quality for the whole family, the current one in
+bold.
 
 | Custom control | Purpose |
 | --- | --- |
